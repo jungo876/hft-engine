@@ -43,8 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install clang and Ninja
+        run: sudo apt-get update && sudo apt-get install -y clang ninja-build
       - name: Build fuzz targets (clang, ASan + UBSan)
         run: |
           cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ \
