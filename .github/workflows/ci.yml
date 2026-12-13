@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++, clang++]
+        sanitizer: ["", address, thread]
+    name: ${{ matrix.compiler }} ${{ matrix.sanitizer || 'release' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.sanitizer && 'RelWithDebInfo' || 'Release' }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DHFT_NATIVE=OFF
+          -DHFT_SANITIZE=${{ matrix.sanitizer }}
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Unit tests
+        run: ./build/unit_tests
+
+      - name: End-to-end smoke test
+        run: |
+          ./build/gen_data --events 200000 --out data/feed.bin
+          ./build/backtest --feed data/feed.bin --out results

@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px/1.4 system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>hft-engine</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="A C++20 limit-order-book matching engine, lock-free market-data pipeline and market-making research stack. Interactive replay and results.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one live depth ladder up top (the only loud element), quiet research panels below on a two-column grid.
+   Colour follows exchange convention: bids blue, asks red; our own orders amber; snipers and the lead instrument violet. */
+:root {
+  --bg: #F2F5F6;
+  --panel: #FFFFFF;
+  --ink: #0D1A20;
+  --ink-2: #485862;
+  --ink-3: #7B8A92;
+  --rule: #D7E0E4;
+  --grid: #E8EDF0;
+  --bid: #1C66C6;
+  --ask: #CC3F26;
+  --ours: #C78600;
+  --ours-ink: #865A00;
+  --snipe: #7340DE;
+  --bid-soft: rgba(28, 102, 198, 0.15);
+  --ask-soft: rgba(204, 63, 38, 0.14);
+  --ours-soft: rgba(199, 134, 0, 0.24);
+  --snipe-soft: rgba(115, 64, 222, 0.22);
+  --font-display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  --row-h: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0A0F13; --panel: #10171D; --ink: #E2E9ED; --ink-2: #9CABB4; --ink-3: #6A7A83;
+    --rule: #22303A; --grid: #18222A;
+    --bid: #4F9BFF; --ask: #FF6C54; --ours: #FFB524; --ours-ink: #FFC65A; --snipe: #A57DFF;
+    --bid-soft: rgba(79, 155, 255, 0.2); --ask-soft: rgba(255, 108, 84, 0.2);
+    --ours-soft: rgba(255, 181, 36, 0.3); --snipe-soft: rgba(165, 125, 255, 0.32);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0A0F13; --panel: #10171D; --ink: #E2E9ED; --ink-2: #9CABB4; --ink-3: #6A7A83;
+  --rule: #22303A; --grid: #18222A;
+  --bid: #4F9BFF; --ask: #FF6C54; --ours: #FFB524; --ours-ink: #FFC65A; --snipe: #A57DFF;
+  --bid-soft: rgba(79, 155, 255, 0.2); --ask-soft: rgba(255, 108, 84, 0.2);
+  --ours-soft: rgba(255, 181, 36, 0.3); --snipe-soft: rgba(165, 125, 255, 0.32);
+  color-scheme: dark;
+}
+
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55; -webkit-text-size-adjust: 100%; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+a { color: inherit; text-decoration-color: var(--ours); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--ours-ink); }
+:focus-visible { outline: 2px solid var(--ours); outline-offset: 2px; }
+h1, h2, h3 { text-wrap: balance; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* hero */
+.hero { padding-block: 52px 8px; }
+.eyebrow { font: 500 12px/1.4 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); margin: 0; }
+h1 { font-family: var(--font-display); font-stretch: 125%; font-weight: 800; font-size: clamp(50px, 9.5vw, 104px); line-height: 0.88; letter-spacing: -0.015em; margin: 14px 0 20px; }
+.lede-big { font-size: clamp(17px, 1.9vw, 20px); line-height: 1.5; color: var(--ink-2); max-width: 60ch; margin: 0; }
+.hero-links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 18px 0 0; font-weight: 500; }
+.figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 34px 0 0; border-top: 1px solid var(--rule); }
+.fig { padding: 16px 18px 6px 0; min-width: 0; }
+.fig + .fig { padding-left: 18px; border-left: 1px solid var(--rule); }
+.fig dt { font-size: 13px; color: var(--ink-3); }
+.fig dd { margin: 2px 0 0; }
+.fig .num { font-family: var(--font-display); font-stretch: 112%; font-weight: 700; font-size: clamp(30px, 3.8vw, 44px); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fig .unit { font: 500 15px var(--font-mono); color: var(--ink-2); margin-left: 4px; }
+.fig .fnote { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; }
+@media (max-width: 760px) {
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fig:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .fig:nth-child(n + 3) { border-top: 1px solid var(--rule); }
+}
+
+/* sections */
+.sec { padding-block: 46px; }
+.sec-head { max-width: 70ch; margin-bottom: 18px; }
+h2 { font-family: var(--font-display); font-stretch: 112%; font-weight: 760; font-size: clamp(27px, 3.4vw, 38px); line-height: 1.05; letter-spacing: -0.005em; margin: 0 0 10px; }
+.lede { color: var(--ink-2); margin: 0; }
+h3 { font: 600 15px/1.35 var(--font-sans); margin: 0 0 2px; }
+.note { font-size: 13px; color: var(--ink-3); margin: 0 0 10px; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; min-width: 0; }
+.pad { padding: 16px 18px; }
+figure { margin: 0; }
+figcaption { font-size: 13.5px; color: var(--ink-2); margin-top: 10px; max-width: 80ch; }
+.sec-error { color: var(--ask); font-size: 13px; margin-top: 10px; }
+
+/* buttons and inputs */
+.btn { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--ink-3); }
+.btn[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+input[type="range"] { width: 100%; accent-color: var(--ours); margin: 0; }
+
+/* replay */
+.replay { display: grid; grid-template-columns: minmax(290px, 370px) minmax(0, 1fr); }
+.ladder-wrap { padding: 14px 14px 16px; border-right: 1px solid var(--rule); min-width: 0; }
+.ladder-head, .lrow { display: grid; grid-template-columns: minmax(0, 1fr) 74px minmax(0, 1fr); }
+.ladder-head { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); padding-bottom: 6px; }
+.ladder-head span:nth-child(1) { text-align: left; padding-left: 8px; }
+.ladder-head span:nth-child(2) { text-align: center; }
+.ladder-head span:nth-child(3) { text-align: right; padding-right: 8px; }
+.ladder { position: relative; font-family: var(--font-mono); font-variant-numeric: tabular-nums; user-select: none; border-bottom: 1px solid var(--grid); }
+.lrow { height: var(--row-h); box-sizing: border-box; border-top: 1px solid var(--grid); }
+.lcell { position: relative; overflow: hidden; }
+.lcell .bar, .lcell .own { position: absolute; top: 3px; bottom: 3px; }
+.lcell.bid .bar { right: 0; background: var(--bid-soft); box-shadow: inset -2px 0 0 var(--bid); }
+.lcell.ask .bar { left: 0; background: var(--ask-soft); box-shadow: inset 2px 0 0 var(--ask); }
+.lcell .own { background: var(--ours); border-radius: 2px; box-shadow: 0 0 0 1px var(--panel); }
+.lcell .q { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; font-size: 12px; color: var(--ink-2); }
+.lcell.bid .q { left: 6px; }
+.lcell.ask .q { right: 6px; }
+.lpx { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ink-3); background: var(--bg); }
+.lrow.best-bid .lpx { color: var(--bid); font-weight: 600; }
+.lrow.best-ask .lpx { color: var(--ask); font-weight: 600; }
+.lead-mark { position: absolute; left: 0; right: 0; top: 0; height: 0; border-top: 2px dashed var(--snipe); pointer-events: none; transition: transform 0.12s linear; }
+.lrow.flash-buy { animation: fl-buy 0.55s ease-out; }
+.lrow.flash-sell { animation: fl-sell 0.55s ease-out; }
+.lrow.flash-snipe { animation: fl-snipe 0.8s ease-out; }
+.lrow.flash-ours { animation: fl-ours 0.9s ease-out; }
+@keyframes fl-buy { from { background: var(--bid-soft); } to { background: transparent; } }
+@keyframes fl-sell { from { background: var(--ask-soft); } to { background: transparent; } }
+@keyframes fl-snipe { from { background: var(--snipe-soft); box-shadow: inset 4px 0 0 var(--snipe), inset -4px 0 0 var(--snipe); } to { background: transparent; box-shadow: inset 4px 0 0 transparent, inset -4px 0 0 transparent; } }
+@keyframes fl-ours { from { background: var(--ours-soft); } to { background: transparent; } }
+.ladder-note { font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
+
+.replay-side { padding: 14px 16px 14px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+dl.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
+dl.stats dt { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+dl.stats dd { margin: 0; font: 500 16px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.controls .scrub { flex: 1 1 220px; display: flex; align-items: center; }
+#play { min-width: 74px; }
+.replay-foot { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; padding: 14px 16px 16px; border-top: 1px solid var(--rule); }
+ol.tape { list-style: none; margin: 0; padding: 0; font: 12.5px/1.45 var(--font-mono); min-height: calc(6 * 1.45em + 6 * 6px); display: grid; gap: 6px; align-content: start; }
+.ev { display: grid; grid-template-columns: 86px 70px minmax(0, 1fr); gap: 8px; }
+.ev-t { color: var(--ink-3); }
+.ev-tag { font-weight: 600; }
+.ev-snipe .ev-tag, .ev-lead .ev-tag { color: var(--snipe); }
+.ev-fill .ev-tag { color: var(--ours-ink); }
+.ev-trade .ev-tag { color: var(--ink-3); }
+.ev-msg { overflow-wrap: anywhere; }
+.foot-h { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink-2); margin: 0; padding: 0; list-style: none; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 16px; height: 10px; border-radius: 2px; flex: none; }
+.sw-bid { background: var(--bid-soft); box-shadow: inset -2px 0 0 var(--bid); }
+.sw-ask { background: var(--ask-soft); box-shadow: inset 2px 0 0 var(--ask); }
+.sw-ours { background: var(--ours); }
+.sw-lead { height: 0; border-top: 2px dashed var(--snipe); border-radius: 0; }
+.sw-snipe { width: 10px; height: 10px; border-radius: 50%; background: var(--snipe); }
+.sw-fill { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid var(--ours); border-radius: 0; }
+.sw-line { height: 0; border-top: 3px solid var(--ours); border-radius: 0; }
+.sw-line.ink3 { border-top-color: var(--ink-3); }
+.sw-line.snipe { border-top: 2px solid var(--snipe); }
+.sw-line.dotted { border-top: 2px dotted var(--ink-2); }
+.sw-lost { background: var(--snipe); }
+.sw-won { background: var(--snipe-soft); box-shadow: inset 0 0 0 1px var(--snipe); }
+.session-cap { font-size: 12.5px; color: var(--ink-2); margin: 6px 0 0; }
+
+/* charts */
+.chart { min-width: 0; }
+.plot { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--font-mono); }
+.plot .lbl { font-size: 11px; fill: var(--ink-3); }
+.plot .lbl-2 { font-size: 11.5px; fill: var(--ink-2); }
+.plot .lbl-b { font-size: 12px; fill: var(--ink); font-weight: 600; font-family: var(--font-sans); }
+.plot .grid { stroke: var(--grid); stroke-width: 1; }
+.plot .axis { stroke: var(--rule); stroke-width: 1; }
+.plot .zero { stroke: var(--ink-3); stroke-width: 1; }
+.plot .ref { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 3 4; }
+.ln-bid { fill: none; stroke: var(--bid); stroke-width: 1.4; }
+.ln-ask { fill: none; stroke: var(--ask); stroke-width: 1.4; }
+.ln-lead { fill: none; stroke: var(--snipe); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.ln-ours { fill: none; stroke: var(--ours); stroke-width: 2.4; stroke-linecap: butt; }
+.ln-ink { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.dot-buy { fill: var(--bid); fill-opacity: 0.55; }
+.dot-sell { fill: var(--ask); fill-opacity: 0.55; }
+.dot-snipe { fill: var(--snipe); }
+.tri-ours { fill: var(--ours); stroke: var(--panel); stroke-width: 1; }
+.cursor { stroke: var(--ink); stroke-width: 1.25; stroke-opacity: 0.6; }
+.hit { fill: transparent; cursor: ew-resize; touch-action: pan-y; }
+.area-ours { fill: var(--ours-soft); stroke: var(--ours); stroke-width: 1; }
+.band { fill: var(--ours-soft); }
+.bar-lost { fill: var(--snipe); }
+.bar-won { fill: var(--snipe-soft); stroke: var(--snipe); stroke-width: 1; }
+.theory { fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-dasharray: 2 3; }
+.rt-line { stroke: var(--ours); stroke-width: 2.5; }
+.rt-lbl { font-size: 12px; fill: var(--ours-ink); font-weight: 600; }
+.ln-full { fill: none; stroke: var(--ours); stroke-width: 2.5; }
+.ln-nolead { fill: none; stroke: var(--ink-3); stroke-width: 2; }
+.pt-full { fill: var(--ours); }
+.pt-nolead { fill: var(--ink-3); }
+.ln-pred { fill: none; stroke: var(--snipe); stroke-width: 1.6; }
+.sel-line { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.sel-pt { fill: var(--panel); stroke: var(--ink); stroke-width: 2; }
+.mk { fill: none; stroke-width: 2.4; }
+.mkp { stroke: var(--panel); stroke-width: 1.5; }
+.v0 { stroke: var(--ink-3); } .mkp.v0 { fill: var(--ink-3); }
+.v1 { stroke: var(--ink-2); } .mkp.v1 { fill: var(--ink-2); }
+.v2 { stroke: var(--bid); } .mkp.v2 { fill: var(--bid); }
+.v3 { stroke: var(--ours); } .mkp.v3 { fill: var(--ours); }
+.dim { opacity: 0.16; }
+.rng { stroke-width: 8; stroke-linecap: round; stroke-opacity: 0.32; }
+.rng.r-ours { stroke: var(--ours); }
+.rng.r-base { stroke: var(--ink-3); }
+.dot.r-ours { fill: var(--ours); }
+.dot.r-base { fill: var(--ink-3); }
+.p99 { stroke: var(--ink); stroke-width: 1.6; }
+.tp-ours { fill: var(--ours); }
+.tp-base { fill: var(--ink-3); fill-opacity: 0.55; }
+.h-ours { fill: var(--ours); fill-opacity: 0.85; }
+.h-base { fill: none; stroke: var(--bid); stroke-width: 1.6; }
+.pct { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
+
+/* race */
+.race-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
+.rt-control label { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-weight: 600; margin-bottom: 6px; }
+.rt-control output { font: 600 22px var(--font-mono); color: var(--ours-ink); }
+.rt-scale { display: flex; justify-content: space-between; font: 11px var(--font-mono); color: var(--ink-3); margin: 4px 2px 14px; }
+dl.readouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin: 0 0 14px; }
+dl.readouts dt { font-size: 12.5px; color: var(--ink-3); }
+dl.readouts dd { margin: 0; }
+dl.readouts .v { font: 600 24px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; display: block; }
+dl.readouts .s { font-size: 12.5px; color: var(--ink-2); display: block; }
+
+/* ablation */
+.day-toggle { margin-bottom: 14px; }
+.abl-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.tbl-scroll { overflow-x: auto; }
+table.abl { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 560px; }
+.abl th { font: 500 12px/1.3 var(--font-sans); color: var(--ink-3); text-align: right; padding: 12px 14px; border-bottom: 1px solid var(--rule); vertical-align: bottom; }
+.abl th:first-child { text-align: left; }
+.abl td { padding: 12px 14px; border-bottom: 1px solid var(--grid); text-align: right; vertical-align: top; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.abl tr:last-child td { border-bottom: 0; }
+.abl td:first-child { text-align: left; font-family: var(--font-sans); }
+.abl tbody tr { cursor: default; }
+.abl tbody tr:hover td, .abl tbody tr:focus-visible td { background: var(--bg); }
+.abl .nm { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.abl .ds { font-size: 12.5px; color: var(--ink-3); display: block; margin-top: 2px; }
+.abl .neg { color: var(--ask); }
+.key { display: inline-block; width: 16px; height: 3px; border-radius: 2px; flex: none; }
+.key.v0 { background: var(--ink-3); } .key.v1 { background: var(--ink-2); } .key.v2 { background: var(--bid); } .key.v3 { background: var(--ours); }
+.pnlbar { display: block; height: 4px; background: var(--grid); border-radius: 2px; margin-top: 6px; }
+.pnlbar i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); }
+.abl tr:last-child .pnlbar i { background: var(--ours); }
+
+/* engine */
+.eng-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.span2 { grid-column: 1 / -1; }
+.diagram-scroll { overflow-x: auto; }
+.diagram { display: block; width: 100%; min-width: 720px; height: auto; color: var(--ink); }
+.diagram text { fill: currentColor; }
+.dg-box { fill: var(--bg); stroke: currentColor; stroke-opacity: 0.4; }
+.dg-title { font: 600 13.5px var(--font-sans); }
+.dg-line { font: 12px var(--font-mono); fill: var(--ink-2) !important; }
+.dg-arrow { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.dg-head { fill: currentColor; }
+.dg-head-hop { fill: var(--ours); }
+.dg-hop { stroke: var(--ours); stroke-width: 2.5; fill: none; }
+.dg-hop-lbl { fill: var(--ours-ink) !important; font: 600 12px var(--font-mono); }
+.dg-axis { font: 12px var(--font-mono); fill: var(--ink-2) !important; }
+.seg-dec { fill: var(--ink-3); }
+.seg-hop { fill: var(--ours); }
+.seg-work { fill: var(--bid); }
+.seg-other { fill: var(--rule); }
+
+/* story */
+ol.story { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.story li { counter-increment: step; display: grid; grid-template-columns: 54px minmax(0, 1fr); column-gap: 12px; padding: 18px 0; border-top: 1px solid var(--rule); }
+.story li::before { content: counter(step); grid-row: span 2; font-family: var(--font-display); font-stretch: 125%; font-weight: 800; font-size: 30px; line-height: 1; color: var(--ink-3); }
+.story h3 { font-size: 17px; }
+.story p { margin: 4px 0 0; color: var(--ink-2); max-width: 70ch; }
+.narrow { max-width: 900px; }
+
+.foot { padding-block: 30px 50px; border-top: 1px solid var(--rule); color: var(--ink-2); font-size: 14px; }
+.foot p { max-width: 78ch; margin: 0 0 10px; }
+.load-error { border: 1px solid var(--ask); background: var(--ask-soft); border-radius: 8px; padding: 12px 16px; margin-top: 20px; }
+.load-error p { margin: 4px 0 0; }
+
+@media (max-width: 900px) {
+  .replay { grid-template-columns: minmax(0, 1fr); }
+  .ladder-wrap { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .replay-foot, .race-grid, .abl-grid, .eng-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  dl.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rt-scale span:nth-child(even) { visibility: hidden; }
+  .ev { grid-template-columns: 74px 62px minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lrow { animation: none !important; }
+  .lead-mark { transition: none; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">C++20 · limit order book · market making</p>
+    <h1>hft-engine</h1>
+    <p class="lede-big">A matching engine, a lock-free market-data pipeline and a market-making strategy, written from scratch in C++20 and measured end to end. Every number and chart on this page is output from the engine itself.</p>
+    <p class="hero-links"><a href="#replay">Watch the replay</a><a href="#race">The cancel race</a><a href="#engine">Benchmarks</a><a data-repo href="#" hidden>Source code on GitHub</a></p>
+    <dl class="figures">
+      <div class="fig"><dt>Order-book operation</dt><dd><span class="num" id="fig-book">37</span><span class="unit">ns</span><span class="fnote" id="fig-book-note">3.9× faster than a std::map book</span></dd></div>
+      <div class="fig"><dt>Median tick-to-trade</dt><dd><span class="num" id="fig-t2t">286</span><span class="unit">ns</span><span class="fnote">feed thread to quote decision, two pinned cores</span></dd></div>
+      <div class="fig"><dt>Lock-free queue</dt><dd><span class="num" id="fig-q">21.5</span><span class="unit">M msg/s</span><span class="fnote" id="fig-q-note">5.1× a mutex-guarded queue</span></dd></div>
+      <div class="fig"><dt>Gross edge, unseen day</dt><dd><span class="num" id="fig-edge">+$0.0098</span><span class="unit">/share</span><span class="fnote" id="fig-edge-note">naive quoting earns $0.0000</span></dd></div>
+    </dl>
+    <div class="load-error" id="load-error" hidden><strong>The demo data didn't load.</strong><p></p></div>
+  </div>
+</header>
+
+<main>
+  <section class="sec" id="replay">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>Thirty seconds on the book</h2>
+        <p class="lede" id="replay-lede">A replay of the simulated session from 09:35:00 to 09:35:30, recorded by the backtester. Bars show resting size at each price. Amber marks our own orders, placed where they sit in the queue. Violet flashes are snipers sweeping quotes that a lead-instrument jump has just made stale.</p>
+      </div>
+      <div class="panel replay">
+        <div class="ladder-wrap">
+          <div class="ladder-head" aria-hidden="true"><span>Bid size</span><span>Price</span><span>Ask size</span></div>
+          <div class="ladder" id="ladder" role="img" aria-label="Order book depth around the best prices, animated"></div>
+          <p class="ladder-note">The front of each queue is next to the price. An amber block further out means more size is ahead of us.</p>
+        </div>
+        <div class="replay-side">
+          <dl class="stats">
+            <div><dt>Time</dt><dd id="st-clock">09:35:00.000</dd></div>
+            <div><dt>Mid</dt><dd id="st-mid">–</dd></div>
+            <div><dt>Lead</dt><dd id="st-lead">–</dd></div>
+            <div><dt>Position</dt><dd id="st-pos">0</dd></div>
+            <div><dt>PnL</dt><dd id="st-pnl">$0.00</dd></div>
+          </dl>
+          <div class="chart" id="price-chart"></div>
+          <div class="chart" id="strip-chart"></div>
+          <div class="controls">
+            <button class="btn" id="play" type="button">Pause</button>
+            <div class="seg" role="group" aria-label="Playback speed">
+              <button class="btn" type="button" data-speed="0.1" aria-pressed="false">0.1×</button>
+              <button class="btn" type="button" data-speed="0.5" aria-pressed="false">0.5×</button>
+              <button class="btn" type="button" data-speed="1" aria-pressed="true">1×</button>
+              <button class="btn" type="button" data-speed="4" aria-pressed="false">4×</button>
+            </div>
+            <label class="scrub" for="scrub"><span class="sr">Replay position</span><input type="range" id="scrub" min="0" max="1200" value="0"></label>
+          </div>
+        </div>
+        <div class="replay-foot">
+          <div>
+            <p class="foot-h">Latest events</p>
+            <ol class="tape" id="tape" aria-label="Latest market events"></ol>
+          </div>
+          <div>
+            <p class="foot-h">Key</p>
+            <ul class="legend">
+              <li><span class="sw sw-bid"></span>bid size / best bid</li>
+              <li><span class="sw sw-ask"></span>ask size / best ask</li>
+              <li><span class="sw sw-ours"></span>our quote</li>
+              <li><span class="sw sw-fill"></span>our fill</li>
+              <li><span class="sw sw-lead"></span>lead instrument</li>
+              <li><span class="sw sw-snipe"></span>sniper trade</li>
+            </ul>
+            <p class="foot-h" style="margin-top:14px">Whole session</p>
+            <div class="chart" id="session-chart"></div>
+            <p class="session-cap" id="session-cap">Net PnL over the full ten-minute session. The shaded band is the replay window.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="race">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>The cancel race</h2>
+        <p class="lede">When the lead instrument jumps, any quote on the wrong side is stale. Snipers send market orders 1&nbsp;µs plus an exponential delay averaging 3&nbsp;µs after the jump. Our cancel reaches the exchange one round trip later. Whichever arrives first decides whether the quote is filled at a loss. Drag the latency to see who wins.</p>
+      </div>
+      <div class="race-grid">
+        <div class="panel pad">
+          <div class="rt-control">
+            <label for="rt"><span>Round-trip latency</span><output id="rt-out" for="rt">4 µs</output></label>
+            <input type="range" id="rt" min="0" max="9" step="1" value="3">
+            <div class="rt-scale" id="rt-scale" aria-hidden="true"></div>
+          </div>
+          <h3>When the snipers arrive</h3>
+          <p class="note">Every race in the session, by how long the sniper took after the lead jump.</p>
+          <div class="chart" id="race-hist"></div>
+          <ul class="legend" style="margin-top:8px">
+            <li><span class="sw sw-lost"></span>sniper first: quote picked off</li>
+            <li><span class="sw sw-won"></span>cancel first: quote escaped</li>
+            <li><span class="sw sw-line dotted"></span>theory, 1 µs + Exp(3 µs)</li>
+          </ul>
+        </div>
+        <div class="panel pad">
+          <dl class="readouts">
+            <div><dt>Predicted escape rate</dt><dd><span class="v" id="ro-pred">–</span><span class="s">share of sniper delays longer than the round trip</span></dd></div>
+            <div><dt>Simulated escape rate</dt><dd><span class="v" id="ro-sim">–</span><span class="s" id="ro-sim-note">–</span></dd></div>
+            <div><dt>Formula e<sup>−(t−1)/3</sup></dt><dd><span class="v" id="ro-theory">–</span><span class="s">single-level sweep, no queue effects</span></dd></div>
+            <div><dt>Net PnL at this latency</dt><dd><span class="v" id="ro-pnl">–</span><span class="s" id="ro-pnl-note">–</span></dd></div>
+          </dl>
+          <div class="chart" id="race-curves"></div>
+          <ul class="legend" style="margin-top:8px">
+            <li><span class="sw sw-line"></span>with lead signal</li>
+            <li><span class="sw sw-line ink3"></span>without it</li>
+            <li><span class="sw sw-line snipe"></span>predicted from sniper delays</li>
+            <li><span class="sw sw-line dotted"></span>formula</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="ablation">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>What each component is worth</h2>
+        <p class="lede">Four versions of the strategy, each adding one idea. Parameters were tuned on one simulated day, then run unchanged on a second day that the tuning never saw.</p>
+      </div>
+      <div class="seg day-toggle" role="group" aria-label="Which day to show">
+        <button class="btn" type="button" data-day="0" aria-pressed="false">In-sample day</button>
+        <button class="btn" type="button" data-day="1" aria-pressed="true">Out-of-sample day</button>
+      </div>
+      <div class="abl-grid">
+        <div class="panel tbl-scroll">
+          <table class="abl">
+            <thead><tr><th scope="col">Strategy</th><th scope="col">Net PnL</th><th scope="col">Gross edge<br>per share</th><th scope="col">Max<br>drawdown</th><th scope="col">PnL<br>t-stat</th></tr></thead>
+            <tbody id="abl-body"></tbody>
+          </table>
+        </div>
+        <div class="panel pad">
+          <h3>Markouts</h3>
+          <p class="note">Average of side × (mid later − fill price), in ticks per share. A line that falls after the fill means we were adversely selected. Hover a row to highlight it.</p>
+          <div class="chart" id="markouts"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="engine">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>The engine, measured</h2>
+        <p class="lede" id="engine-lede">Each component is benchmarked against the implementation most people write first.</p>
+      </div>
+      <div class="eng-grid">
+        <figure class="panel pad span2">
+          <h3>Where the time goes</h3>
+          <div class="diagram-scroll" id="path-diagram"></div>
+          <figcaption id="path-cap">Median internal tick-to-trade, split into its parts.</figcaption>
+        </figure>
+        <div class="panel pad">
+          <h3>Latency per order-book operation</h3>
+          <p class="note">Replaying 1 million real-flow events. Dot is the median, bar runs to p99.9, tick marks p99. Log scale.</p>
+          <div class="chart" id="op-lat"></div>
+          <ul class="legend" style="margin-top:6px"><li><span class="sw sw-ours"></span>this engine</li><li><span class="sw" style="background:var(--ink-3)"></span>std::map + std::list book</li></ul>
+        </div>
+        <div class="panel pad">
+          <h3>Throughput</h3>
+          <p class="note">Higher is better.</p>
+          <div class="chart" id="thru"></div>
+          <p class="note" id="parser-note" style="margin-top:10px"></p>
+        </div>
+        <div class="panel pad span2">
+          <h3>Tick-to-trade distribution</h3>
+          <p class="note" id="t2t-note">Share of messages by internal latency, both axes logarithmic.</p>
+          <div class="chart" id="t2t"></div>
+          <ul class="legend" style="margin-top:6px"><li><span class="sw sw-ours"></span>tick-to-trade: decode, core hop, book, strategy</li><li><span class="sw sw-line" style="border-top-color:var(--bid)"></span>book + strategy only</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="story">
+    <div class="wrap narrow">
+      <div class="sec-head">
+        <h2>How the backtest stopped lying</h2>
+        <p class="lede">The first version reported a Sharpe ratio of 220. Each fix below removed one way the simulation flattered the strategy.</p>
+      </div>
+      <ol class="story">
+        <li><h3>Textbook spreads in a one-tick market</h3><p>The Avellaneda-Stoikov formula put quotes one to two ticks behind the best price, so the strategy barely traded. When the spread is one tick 98% of the time, the real decision is per side: join the best price or step back. The strategy was rebuilt around that decision.</p></li>
+        <li><h3>Always first in the queue</h3><p>The simulated market had no other fast traders, so a strategy reacting in 4&nbsp;µs reached every new price level first. Competing market makers now join new levels within microseconds.</p></li>
+        <li><h3>Informed limit orders</h3><p>Limit orders leaned toward the hidden fair value, so passive liquidity carried information that a fast strategy could copy. Liquidity providers are now uninformed, and the price moves only when the queue at the best price runs out, as in real large-tick stocks.</p></li>
+        <li><h3>Latency didn't matter</h3><p>PnL was flat from 0.5&nbsp;µs to 5&nbsp;ms because nothing punished a slow cancel. A jumping lead instrument and snipers who trade on its jumps created the race shown above.</p></li>
+        <li><h3>Meaningless statistics</h3><p>An annualised Sharpe ratio from ten minutes of data says nothing. Results are reported as a t-statistic of per-second PnL, and every version is re-run on a second day that tuning never touched.</p></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p><strong>About the data.</strong> The market is synthetic: an agent-based model in the repository with uninformed liquidity providers, noise traders, informed traders, snipers, competing market makers and a lead instrument. Nobody else in that market uses the lead signal passively, so the strategy's absolute edge is several times what real large-tick stocks offer. The comparisons between versions, latencies and implementations are the point.</p>
+    <p>Latency was measured on <span id="cpu">a laptop</span> under a desktop operating system, not on an isolated trading server. Data generated <span id="gen-date"></span>. <a data-repo href="#" hidden>Source code on GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const $ = (sel, root = document) => root.querySelector(sel);
+
+  // ---------------------------------------------------------------- helpers
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(SVGNS, tag);
+    if (attrs) for (const k in attrs) { const v = attrs[k]; if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v); }
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function txt(parent, x, y, s, cls = "lbl", anchor = "start") {
+    const t = el("text", { x, y, class: cls, "text-anchor": anchor }, parent);
+    t.textContent = s;
+    return t;
+  }
+  function plot(w, h, label) { return el("svg", { viewBox: `0 0 ${w} ${h}`, class: "plot", role: "img", "aria-label": label }); }
+  const lin = (d0, d1, r0, r1) => {
+    const k = (r1 - r0) / ((d1 - d0) || 1);
+    const f = (v) => r0 + (v - d0) * k;
+    f.inv = (p) => d0 + (p - r0) / k;
+    return f;
+  };
+  const logs = (d0, d1, r0, r1) => {
+    const a = Math.log10(d0), k = (r1 - r0) / (Math.log10(d1) - a);
+    const f = (v) => r0 + (Math.log10(v) - a) * k;
+    f.inv = (p) => 10 ** (a + (p - r0) / k);
+    return f;
+  };
+  function niceTicks(lo, hi, n = 5) {
+    const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), m = raw / p;
+    const step = (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p;
+    const out = [];
+    for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(+v.toPrecision(12));
+    return out;
+  }
+  const MINUS = "−";
+  const fmtInt = (v) => (v < 0 ? MINUS : "") + Math.abs(Math.round(v)).toLocaleString("en-US");
+  const fmtUsd = (v, d = 0) => (v < 0 ? MINUS : "") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const fmtEdge = (v) => (v < 0 ? MINUS : "+") + "$" + Math.abs(v).toFixed(4);
+  const fmtNs = (ns) => ns < 1000 ? `${ns < 10 ? ns.toFixed(1) : Math.round(ns)} ns` : ns < 1e6 ? `${(ns / 1e3).toFixed(ns < 1e4 ? 1 : 0)} µs` : `${(ns / 1e6).toFixed(1)} ms`;
+  const fmtRt = (us) => (us >= 1000 ? `${us / 1000} ms` : `${us} µs`);
+  const fmtPct = (v, d = 0) => `${(100 * v).toFixed(d)}%`;
+  const fmtRate = (v) => (v >= 1e8 ? (v / 1e6).toFixed(0) : (v / 1e6).toFixed(1)) + "M";
+  function upperBound(arr, v) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= v) lo = m + 1; else hi = m; } return lo; }
+
+  // Charts redraw at their real pixel width, so text stays legible at any size.
+  const charts = new Map();
+  const ro = "ResizeObserver" in window ? new ResizeObserver((entries) => {
+    for (const e of entries) { const c = charts.get(e.target); if (c && Math.round(e.contentRect.width) !== c.w) paint(e.target); }
+  }) : null;
+  function mount(node, draw) { charts.set(node, { draw, w: 0 }); paint(node); if (ro) ro.observe(node); }
+  function paint(node) {
+    const c = charts.get(node);
+    if (!c) return;
+    c.w = Math.round(node.clientWidth) || 0;
+    node.replaceChildren(c.draw(Math.max(280, c.w)));
+  }
+  if (!ro) window.addEventListener("resize", () => charts.forEach((_, n) => paint(n)));
+
+  async function getJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url} returned HTTP ${r.status}`);
+    return r.json();
+  }
+
+  // ------------------------------------------------------------------ hero
+  function setupHero(d) {
+    const b = d.bench, live = d.live;
+    $("#fig-book").textContent = Math.round(b.book_hft_ns_per_op);
+    $("#fig-book-note").textContent = `${(b.book_map_ns_per_op / b.book_hft_ns_per_op).toFixed(1)}× faster than a std::map book`;
+    $("#fig-t2t").textContent = Math.round(live.tick_to_trade.p50);
+    $("#fig-q").textContent = (b.spsc_msgs_per_s / 1e6).toFixed(1);
+    $("#fig-q-note").textContent = `${(b.spsc_msgs_per_s / b.mutex_msgs_per_s).toFixed(1)}× a mutex-guarded queue`;
+    const days = Object.keys(d.sweep.ablation);
+    const oos = d.sweep.ablation[days[days.length - 1]];
+    const names = Object.keys(oos);
+    const edge = (s) => s.gross_pnl / Math.max(1, s.volume);
+    $("#fig-edge").textContent = fmtEdge(edge(oos[names[names.length - 1]]));
+    $("#fig-edge-note").textContent = `naive quoting earns ${fmtEdge(edge(oos[names[0]])).replace("+", "")}`;
+  }
+
+  // ---------------------------------------------------------------- replay
+  function setupReplay(d, frames) {
+    const R = d.replay, TICK = R.tick_size, FMS = R.frame_ms, N = frames.length;
+    const DUR = ((N - 1) * FMS) / 1000;
+    const K = 8, ROWS = 2 * K + 1, ROW_H = 24;
+    const fmtPx = (p) => (p * TICK).toFixed(2);
+    const fmtLead = (l) => (l * TICK).toFixed(4);
+    const clock = (tMs) => {
+      const s = (R.window_start_ns + tMs * 1e6) / 1e9;
+      const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = s - hh * 3600 - mm * 60;
+      return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${ss.toFixed(3).padStart(6, "0")}`;
+    };
+    $("#replay-lede").textContent = `A replay of the simulated session from ${clock(0).slice(0, 8)} to ${clock(DUR * 1000).slice(0, 8)}, recorded by the backtester. Bars show resting size at each price. Amber marks our own orders, placed where they sit in the queue. Violet flashes are snipers sweeping quotes that a lead-instrument jump has just made stale.`;
+
+    // Fixed bar scale for the whole replay, so bars don't jump around.
+    const sizes = [];
+    for (const f of frames) { for (const l of f.b) sizes.push(l[1]); for (const l of f.a) sizes.push(l[1]); }
+    sizes.sort((a, b) => a - b);
+    const QMAX = sizes.length ? sizes[Math.floor(sizes.length * 0.96)] : 1;
+    const pct = (q) => `${Math.min(100, (q / QMAX) * 100).toFixed(2)}%`;
+
+    // ladder rows
+    const ladder = $("#ladder");
+    ladder.style.height = `${ROWS * ROW_H}px`;
+    const rows = [];
+    for (let r = 0; r < ROWS; r++) {
+      const row = document.createElement("div");
+      row.className = "lrow";
+      const side = (cls) => {
+        const cell = document.createElement("div");
+        cell.className = `lcell ${cls}`;
+        const bar = document.createElement("span");
+        bar.className = "bar";
+        const own = [0, 1].map(() => { const s = document.createElement("span"); s.className = "own"; s.hidden = true; return s; });
+        const q = document.createElement("span");
+        q.className = "q";
+        cell.append(bar, ...own, q);
+        return { bar, own, q, anchor: cls === "bid" ? "right" : "left" };
+      };
+      const bid = side("bid"), ask = side("ask");
+      const px = document.createElement("span");
+      px.className = "lpx";
+      row.append(bid.bar.parentNode, px, ask.bar.parentNode);
+      ladder.appendChild(row);
+      rows.push({ row, bid, ask, px });
+    }
+    const leadMark = document.createElement("div");
+    leadMark.className = "lead-mark";
+    leadMark.setAttribute("aria-hidden", "true");
+    ladder.appendChild(leadMark);
+
+    let center = null, topPx = 0;
+    function setSide(s, q, ours) {
+      s.bar.style.width = pct(q);
+      s.q.textContent = q ? fmtInt(q) : "";
+      for (let k = 0; k < 2; k++) {
+        const seg = s.own[k], o = ours[k];
+        if (!o) { seg.hidden = true; continue; }
+        seg.hidden = false;
+        const qty = Math.min(o[2], QMAX), ahead = Math.min(o[3], QMAX - qty);
+        seg.style[s.anchor] = pct(ahead);
+        seg.style.width = pct(qty);
+      }
+    }
+    function renderLadder(f) {
+      const bb = f.b.length ? f.b[0][0] : null, ba = f.a.length ? f.a[0][0] : null;
+      const ref = bb !== null && ba !== null ? (bb + ba) / 2 : (bb ?? ba ?? center ?? 0);
+      if (center === null || ref < center - 4 || ref > center + 4) center = Math.round(ref);
+      topPx = center + K;
+      const bq = new Map(f.b.map((l) => [l[0], l[1]])), aq = new Map(f.a.map((l) => [l[0], l[1]]));
+      for (let r = 0; r < ROWS; r++) {
+        const p = topPx - r, row = rows[r];
+        row.px.textContent = fmtPx(p);
+        setSide(row.bid, bq.get(p) || 0, f.o.filter((o) => o[0] === 0 && o[1] === p));
+        setSide(row.ask, aq.get(p) || 0, f.o.filter((o) => o[0] === 1 && o[1] === p));
+        row.row.classList.toggle("best-bid", p === bb);
+        row.row.classList.toggle("best-ask", p === ba);
+      }
+      const y = (topPx - f.lead) * ROW_H + ROW_H / 2;
+      leadMark.hidden = !(f.lead > 0) || y < 0 || y > ROWS * ROW_H;
+      leadMark.style.transform = `translateY(${y.toFixed(1)}px)`;
+    }
+
+    // events: trades grouped per aggressor order, our fills, lead jumps
+    const events = [];
+    const T = R.trades;
+    for (let i = 0; i < T.length;) {
+      const [t, , , side] = T[i];
+      let j = i, qty = 0, flags = 0, pmin = Infinity, pmax = -Infinity;
+      while (j < T.length && T[j][0] === t && T[j][3] === side) { qty += T[j][2]; flags |= T[j][4]; pmin = Math.min(pmin, T[j][1]); pmax = Math.max(pmax, T[j][1]); j++; }
+      events.push({ t, kind: flags & 2 ? "snipe" : "trade", side, qty, pmin, pmax, rank: 1 });
+      i = j;
+    }
+    for (const [t, side, p, q] of R.fills) events.push({ t, kind: "fill", side, qty: q, pmin: p, pmax: p, rank: 2 });
+    let prevLead = null;
+    for (const [t, lead] of R.leads) {
+      if (prevLead !== null && Math.abs(lead - prevLead) >= 0.5) events.push({ t, kind: "lead", lead, delta: lead - prevLead, rank: 0 });
+      prevLead = lead;
+    }
+    events.sort((a, b) => a.t - b.t || a.rank - b.rank);
+    const evT = events.map((e) => e.t);
+    const TAG = { snipe: "Sniper", trade: "Trade", fill: "Our fill", lead: "Lead" };
+    function describe(e) {
+      const px = e.pmin === e.pmax ? fmtPx(e.pmin) : `${fmtPx(e.pmin)}–${fmtPx(e.pmax)}`;
+      if (e.kind === "snipe") return `${e.side === 0 ? "buys" : "sells"} ${fmtInt(e.qty)} at ${px}`;
+      if (e.kind === "trade") return `market ${e.side === 0 ? "buy" : "sell"} ${fmtInt(e.qty)} at ${px}`;
+      if (e.kind === "fill") return `${e.side === 0 ? "bought" : "sold"} ${fmtInt(e.qty)} at ${px} as maker`;
+      return `jumps to ${fmtLead(e.lead)} (${e.delta > 0 ? "+" : MINUS}${Math.abs(e.delta).toFixed(2)} ticks)`;
+    }
+    const tape = $("#tape");
+    let tapeEnd = -1;
+    function renderTape(tMs) {
+      const end = upperBound(evT, tMs);
+      if (end === tapeEnd) return;
+      tapeEnd = end;
+      const items = events.slice(Math.max(0, end - 6), end).reverse().map((e) => {
+        const li = document.createElement("li");
+        li.className = `ev ev-${e.kind}`;
+        const a = document.createElement("span"); a.className = "ev-t"; a.textContent = clock(e.t).slice(3);
+        const b = document.createElement("span"); b.className = "ev-tag"; b.textContent = TAG[e.kind];
+        const c = document.createElement("span"); c.className = "ev-msg"; c.textContent = describe(e);
+        li.append(a, b, c);
+        return li;
+      });
+      tape.replaceChildren(...items);
+    }
+    const FLASH = ["flash-buy", "flash-sell", "flash-snipe", "flash-ours"];
+    function flashBetween(t0, t1) {
+      for (let k = upperBound(evT, t0), end = upperBound(evT, t1); k < end; k++) {
+        const e = events[k];
+        if (e.kind === "lead") continue;
+        const cls = e.kind === "snipe" ? "flash-snipe" : e.kind === "fill" ? "flash-ours" : e.side === 0 ? "flash-buy" : "flash-sell";
+        for (let p = e.pmin; p <= e.pmax; p++) {
+          const r = topPx - p;
+          if (r < 0 || r >= ROWS) continue;
+          const node = rows[r].row;
+          node.classList.remove(...FLASH);
+          void node.offsetWidth;
+          node.classList.add(cls);
+        }
+      }
+    }
+
+    // series for the charts
+    const TS = frames.map((f) => f.t / 1000);
+    const bestB = frames.map((f) => (f.b.length ? f.b[0][0] : null));
+    const bestA = frames.map((f) => (f.a.length ? f.a[0][0] : null));
+    const pick = (side, better) => frames.map((f) => { let p = null; for (const o of f.o) if (o[0] === side) p = p === null ? o[1] : better(p, o[1]); return p; });
+    const ourB = pick(0, Math.max), ourA = pick(1, Math.min);
+    const leadS = frames.map((f) => (f.lead > 0 ? f.lead : null));
+    const allP = [...bestB, ...bestA, ...leadS, ...ourB, ...ourA].filter((v) => v !== null);
+    const pLo = Math.floor(Math.min(...allP)) - 1, pHi = Math.ceil(Math.max(...allP)) + 1;
+    const posS = frames.map((f) => f.pos), pnlS = frames.map((f) => f.pnl);
+    const posMax = Math.max(500, ...posS.map(Math.abs));
+    const pnlLo = Math.min(...pnlS), pnlHi = Math.max(...pnlS);
+    function stepPath(ys, x, y) {
+      let dd = "", pen = false;
+      for (let i = 0; i < ys.length; i++) {
+        const v = ys[i];
+        if (v === null) { pen = false; continue; }
+        const X = x(TS[i]).toFixed(1), Y = y(v).toFixed(1);
+        if (!pen) { dd += `M${X},${Y}`; pen = true; } else dd += `H${X}V${Y}`;
+      }
+      return dd;
+    }
+    // Horizontal strokes only: one per run of frames quoting the same price.
+    function levelPath(ys, x, y) {
+      let dd = "";
+      for (let i = 0; i < ys.length;) {
+        const v = ys[i];
+        if (v === null) { i++; continue; }
+        let j = i + 1;
+        while (j < ys.length && ys[j] === v) j++;
+        const x1 = j < ys.length ? TS[j] : DUR;
+        dd += `M${x(TS[i]).toFixed(1)},${y(v).toFixed(1)}H${x(x1).toFixed(1)}`;
+        i = j;
+      }
+      return dd;
+    }
+
+    let idx = 0;
+    const cursors = { price: null, strip: null, session: null };
+    function placeCursor(c, X) { if (c) { c.setAttribute("x1", X.toFixed(1)); c.setAttribute("x2", X.toFixed(1)); } }
+    function updateCursors() {
+      const t = frames[idx].t / 1000;
+      if (cursors.price) placeCursor(cursors.price.node, cursors.price.x(t));
+      if (cursors.strip) placeCursor(cursors.strip.node, cursors.strip.x(t));
+      if (cursors.session) placeCursor(cursors.session.node, cursors.session.x(R.window_offset_s + t));
+    }
+    function attachSeek(target, root, x, w) {
+      const toT = (ev) => { const r = root.getBoundingClientRect(); return x.inv((ev.clientX - r.left) * (w / r.width)); };
+      target.addEventListener("pointerdown", (ev) => { target.setPointerCapture(ev.pointerId); seekSeconds(toT(ev)); });
+      target.addEventListener("pointermove", (ev) => { if (target.hasPointerCapture(ev.pointerId)) seekSeconds(toT(ev)); });
+    }
+
+    function drawPrice(w) {
+      const H = w < 520 ? 210 : 250, m = { l: 46, r: 10, t: 8, b: 24 };
+      const x = lin(0, DUR, m.l, w - m.r), y = lin(pLo, pHi, H - m.b, m.t);
+      const s = plot(w, H, `Best bid and ask, our quotes, the lead instrument and every trade from ${clock(0).slice(0, 8)} to ${clock(DUR * 1000).slice(0, 8)}. Drag to scrub.`);
+      for (const p of niceTicks(pLo, pHi, H < 230 ? 5 : 7)) {
+        if (!Number.isInteger(p)) continue;
+        el("line", { x1: m.l, x2: w - m.r, y1: y(p), y2: y(p), class: "grid" }, s);
+        txt(s, m.l - 6, y(p) + 4, fmtPx(p), "lbl", "end");
+      }
+      for (let t = 0; t <= DUR + 1e-9; t += 5) {
+        el("line", { x1: x(t), x2: x(t), y1: m.t, y2: H - m.b, class: "grid" }, s);
+        txt(s, x(t), H - 7, clock(t * 1000).slice(3, 8), "lbl", t === 0 ? "start" : t >= DUR - 1e-9 ? "end" : "middle");
+      }
+      el("path", { d: stepPath(bestB, x, y), class: "ln-bid" }, s);
+      el("path", { d: stepPath(bestA, x, y), class: "ln-ask" }, s);
+      el("path", { d: stepPath(leadS, x, y), class: "ln-lead" }, s);
+      el("path", { d: levelPath(ourB, x, y), class: "ln-ours" }, s);
+      el("path", { d: levelPath(ourA, x, y), class: "ln-ours" }, s);
+      const g = el("g", {}, s);
+      for (const [t, p, , side, fl] of R.trades) {
+        if (fl & 1) continue;
+        el("circle", { cx: x(t / 1000).toFixed(1), cy: y(p).toFixed(1), r: fl & 2 ? 3.4 : 1.9, class: fl & 2 ? "dot-snipe" : side === 0 ? "dot-buy" : "dot-sell" }, g);
+      }
+      for (const [t, side, p] of R.fills) {
+        const X = x(t / 1000), Y = y(p);
+        el("path", { d: side === 0 ? `M${X},${Y - 6}l5.5,9h-11z` : `M${X},${Y + 6}l5.5,-9h-11z`, class: "tri-ours" }, s);
+      }
+      const cur = el("line", { y1: m.t, y2: H - m.b, class: "cursor" }, s);
+      const hit = el("rect", { x: m.l, y: m.t, width: w - m.l - m.r, height: H - m.t - m.b, class: "hit" }, s);
+      attachSeek(hit, s, x, w);
+      cursors.price = { node: cur, x };
+      updateCursors();
+      return s;
+    }
+
+    function drawStrip(w) {
+      const H = 92, m = { l: 46, r: 58, t: 10, b: 10 };
+      const x = lin(0, DUR, m.l, w - m.r), yp = lin(-posMax, posMax, H - m.b, m.t);
+      const pad = (pnlHi - pnlLo) * 0.08 || 1;
+      const yv = lin(pnlLo - pad, pnlHi + pad, H - m.b, m.t);
+      const s = plot(w, H, "Our position and mark-to-market PnL during the replay window");
+      el("line", { x1: m.l, x2: w - m.r, y1: yp(0), y2: yp(0), class: "axis" }, s);
+      let dd = `M${x(0).toFixed(1)},${yp(0).toFixed(1)}`;
+      for (let i = 0; i < N; i++) dd += `V${yp(posS[i]).toFixed(1)}H${x(i + 1 < N ? TS[i + 1] : DUR).toFixed(1)}`;
+      dd += `V${yp(0).toFixed(1)}Z`;
+      el("path", { d: dd, class: "area-ours" }, s);
+      el("polyline", { points: pnlS.map((v, i) => `${x(TS[i]).toFixed(1)},${yv(v).toFixed(1)}`).join(" "), class: "ln-ink" }, s);
+      txt(s, m.l - 6, m.t + 8, `+${fmtInt(posMax)}`, "lbl", "end");
+      txt(s, m.l - 6, H - m.b, `${MINUS}${fmtInt(posMax)}`, "lbl", "end");
+      txt(s, m.l - 6, yp(0) + 4, "pos 0", "lbl", "end");
+      txt(s, w - m.r + 6, yv(pnlHi) + 4, fmtUsd(pnlHi), "lbl", "start");
+      txt(s, w - m.r + 6, yv(pnlLo) + 4, fmtUsd(pnlLo), "lbl", "start");
+      const cur = el("line", { y1: m.t - 4, y2: H - m.b + 4, class: "cursor" }, s);
+      const hit = el("rect", { x: m.l, y: 0, width: w - m.l - m.r, height: H, class: "hit" }, s);
+      attachSeek(hit, s, x, w);
+      cursors.strip = { node: cur, x };
+      updateCursors();
+      return s;
+    }
+
+    const S = d.session;
+    function drawSession(w) {
+      const H = 70, m = { l: 4, r: 4, t: 6, b: 18 };
+      const tEnd = S.t[S.t.length - 1];
+      const x = lin(0, tEnd, m.l, w - m.r);
+      const lo = Math.min(0, ...S.pnl), hi = Math.max(...S.pnl);
+      const y = lin(lo, hi, H - m.b, m.t);
+      const s = plot(w, H, "Net PnL across the whole session, with the replay window shaded");
+      el("rect", { x: x(R.window_offset_s), y: m.t - 4, width: Math.max(2, x(R.window_offset_s + DUR) - x(R.window_offset_s)), height: H - m.b - m.t + 8, class: "band" }, s);
+      el("line", { x1: m.l, x2: w - m.r, y1: y(0), y2: y(0), class: "axis" }, s);
+      el("polyline", { points: S.pnl.map((v, i) => `${x(S.t[i]).toFixed(1)},${y(v).toFixed(1)}`).join(" "), class: "ln-ink" }, s);
+      txt(s, m.l, H - 4, clock((R.session_start_ns - R.window_start_ns) / 1e6).slice(0, 5), "lbl", "start");
+      txt(s, w - m.r, H - 4, `+${Math.round(tEnd / 60)} min`, "lbl", "end");
+      txt(s, w - m.r, y(hi) + 10, fmtUsd(d.summary.pnl), "lbl-2", "end");
+      const cur = el("line", { y1: m.t - 4, y2: H - m.b + 4, class: "cursor" }, s);
+      cursors.session = { node: cur, x };
+      updateCursors();
+      return s;
+    }
+    $("#session-cap").textContent = `Net PnL over the full ${Math.round(S.t[S.t.length - 1] / 60)}-minute session ended at ${fmtUsd(d.summary.pnl)}. The shaded band is the replay window.`;
+
+    // stats + playback
+    const st = { clock: $("#st-clock"), mid: $("#st-mid"), lead: $("#st-lead"), pos: $("#st-pos"), pnl: $("#st-pnl") };
+    const scrub = $("#scrub");
+    scrub.max = String(N - 1);
+    function show(i, animate) {
+      const prev = idx;
+      idx = i;
+      const f = frames[i];
+      renderLadder(f);
+      if (animate && !reduceMotion && i > prev) flashBetween(frames[prev].t, f.t);
+      st.clock.textContent = clock(f.t);
+      st.mid.textContent = f.mid > 0 ? (f.mid * TICK).toFixed(3) : "–";
+      st.lead.textContent = f.lead > 0 ? fmtLead(f.lead) : "–";
+      st.pos.textContent = (f.pos > 0 ? "+" : "") + fmtInt(f.pos);
+      st.pnl.textContent = fmtUsd(f.pnl, 2);
+      renderTape(f.t);
+      updateCursors();
+      scrub.value = String(i);
+    }
+    let playing = !reduceMotion, speed = 1, simMs = 0, lastTs = null, raf = 0, visible = true;
+    function loop(ts) {
+      raf = 0;
+      if (!playing || !visible) { lastTs = null; return; }
+      if (lastTs !== null) simMs += Math.min(100, ts - lastTs) * speed;
+      lastTs = ts;
+      let i = Math.floor(simMs / FMS);
+      if (i >= N) { simMs = 0; i = 0; center = null; show(0, false); }
+      else if (i !== idx) show(i, true);
+      raf = requestAnimationFrame(loop);
+    }
+    function kick() { if (!raf && playing && visible) { lastTs = null; raf = requestAnimationFrame(loop); } }
+    const playBtn = $("#play");
+    function setPlaying(p) { playing = p; playBtn.textContent = p ? "Pause" : "Play"; kick(); }
+    playBtn.addEventListener("click", () => setPlaying(!playing));
+    function seekSeconds(sec) {
+      const i = Math.max(0, Math.min(N - 1, Math.round((sec * 1000) / FMS)));
+      simMs = i * FMS;
+      show(i, false);
+    }
+    scrub.addEventListener("input", () => seekSeconds((+scrub.value * FMS) / 1000));
+    for (const b of document.querySelectorAll("[data-speed]")) {
+      b.addEventListener("click", () => {
+        speed = +b.dataset.speed;
+        for (const o of document.querySelectorAll("[data-speed]")) o.setAttribute("aria-pressed", String(o === b));
+        kick();
+      });
+    }
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => { visible = entries[0].isIntersecting; kick(); }).observe($(".replay"));
+    }
+    mount($("#price-chart"), drawPrice);
+    mount($("#strip-chart"), drawStrip);
+    mount($("#session-chart"), drawSession);
+    show(0, false);
+    setPlaying(playing);
+  }
+
+  // ------------------------------------------------------------ cancel race
+  function setupRace(d) {
+    const L = d.sweep.latency.slice().sort((a, b) => a.round_trip_us - b.round_trip_us);
+    const delays = d.races.map((r) => r[0] / 1000).sort((a, b) => a - b);
+    const ND = delays.length;
+    const shareAtLeast = (rt) => { let lo = 0, hi = ND; while (lo < hi) { const m = (lo + hi) >> 1; if (delays[m] < rt) lo = m + 1; else hi = m; } return ND ? (ND - lo) / ND : 0; };
+    const cdf = (t) => (t <= 1 ? 0 : 1 - Math.exp(-(t - 1) / 3));
+    const theory = (rt) => 1 - cdf(rt);
+    const slider = $("#rt");
+    slider.max = String(L.length - 1);
+    let sel = L.findIndex((r) => Math.abs(r.round_trip_us * 1000 - d.replay.round_trip_ns) < 1);
+    if (sel < 0) sel = Math.min(3, L.length - 1);
+    slider.value = String(sel);
+    $("#rt-scale").replaceChildren(...L.map((r) => { const s = document.createElement("span"); s.textContent = fmtRt(r.round_trip_us); return s; }));
+
+    function readouts() {
+      const r = L[sel], rt = r.round_trip_us, n = r.races_won + r.races_lost;
+      $("#rt-out").textContent = fmtRt(rt);
+      $("#ro-pred").textContent = fmtPct(shareAtLeast(rt));
+      $("#ro-sim").textContent = n ? fmtPct(r.races_won / n) : "–";
+      $("#ro-sim-note").textContent = `${fmtInt(r.races_won)} of ${fmtInt(n)} races won at this latency`;
+      $("#ro-theory").textContent = fmtPct(theory(rt));
+      $("#ro-pnl").textContent = fmtUsd(r.pnl);
+      const base = L[0];
+      $("#ro-pnl-note").textContent = sel === 0 ? "fastest setting tested" : `${((r.pnl / base.pnl - 1) * 100).toFixed(1).replace("-", MINUS)}% vs ${fmtRt(base.round_trip_us)}`;
+    }
+
+    function drawHist(w) {
+      const H = 236, m = { l: 38, r: 12, t: 28, b: 36 }, XMAX = 16, BW = 0.5, NB = XMAX / BW;
+      const rt = L[sel].round_trip_us;
+      const counts = new Array(NB).fill(0);
+      let over = 0;
+      for (const v of delays) { const k = Math.floor(v / BW); if (k >= NB) over++; else counts[k]++; }
+      const expected = (k) => ND * (cdf((k + 1) * BW) - cdf(k * BW));
+      let yMax = 1;
+      for (let k = 0; k < NB; k++) yMax = Math.max(yMax, counts[k], expected(k));
+      yMax *= 1.1;
+      const x = lin(0, XMAX, m.l, w - m.r), y = lin(0, yMax, H - m.b, m.t);
+      const s = plot(w, H, `Histogram of ${ND} sniper delays. With a ${fmtRt(rt)} round trip, races where the sniper took longer are escapes.`);
+      for (const v of niceTicks(0, yMax, 4)) { el("line", { x1: m.l, x2: w - m.r, y1: y(v), y2: y(v), class: "grid" }, s); txt(s, m.l - 6, y(v) + 4, String(v), "lbl", "end"); }
+      for (let t = 0; t <= XMAX; t += 2) txt(s, x(t), H - m.b + 15, String(t), "lbl", "middle");
+      txt(s, (m.l + w - m.r) / 2, H - 4, "sniper delay after the lead jump (µs)", "lbl", "middle");
+      for (let k = 0; k < NB; k++) {
+        if (!counts[k]) continue;
+        const x0 = k * BW, x1 = x0 + BW, split = Math.min(Math.max(rt, x0), x1);
+        const yTop = y(counts[k]), hgt = H - m.b - yTop;
+        if (split > x0) el("rect", { x: x(x0) + 0.5, y: yTop, width: Math.max(0, x(split) - x(x0) - (split === x1 ? 1 : 0)), height: hgt, class: "bar-lost" }, s);
+        if (split < x1) el("rect", { x: x(split) + (split === x0 ? 0.5 : 0), y: yTop, width: Math.max(0, x(x1) - x(split) - 1), height: hgt, class: "bar-won" }, s);
+      }
+      let dd = `M${x(0)},${y(0)}H${x(1)}`;
+      for (let t = 1; t <= XMAX + 1e-9; t += 0.1) dd += `L${x(t).toFixed(1)},${y((ND * BW * Math.exp(-(t - 1) / 3)) / 3).toFixed(1)}`;
+      el("path", { d: dd, class: "theory" }, s);
+      el("line", { x1: m.l, x2: w - m.r, y1: y(0), y2: y(0), class: "zero" }, s);
+      const X = x(Math.min(rt, XMAX));
+      el("line", { x1: X, x2: X, y1: m.t - 6, y2: H - m.b, class: "rt-line" }, s);
+      const lbl = rt <= XMAX ? `our cancel lands at ${fmtRt(rt)}` : `our cancel lands at ${fmtRt(rt)}, off this scale`;
+      const right = X > w * 0.62;
+      txt(s, right ? X - 6 : X + 6, m.t - 12, lbl, "rt-lbl", right ? "end" : "start");
+      if (over) txt(s, w - m.r, m.t + 10, `${over} slower than ${XMAX} µs not shown`, "lbl", "end");
+      return s;
+    }
+
+    function drawCurves(w) {
+      const H = 320, m = { l: 54, r: 14, t: 18, b: 30 }, gap = 34;
+      const h1 = (H - m.t - m.b - gap) / 2, top2 = m.t + h1 + gap;
+      const x = logs(0.35, 7500, m.l, w - m.r);
+      const pv = L.flatMap((r) => [r.pnl, r.no_lead_pnl]);
+      const y1 = lin(Math.min(...pv) * 0.9, Math.max(...pv) * 1.05, m.t + h1, m.t);
+      const y2 = lin(0, 1, top2 + h1, top2);
+      const s = plot(w, H, "Net PnL and cancel-race escape rate against round-trip latency");
+      const xt = w < 460 ? [1, 10, 100, 1000] : [0.5, 2, 10, 50, 200, 1000, 5000];
+      for (const v of xt) {
+        el("line", { x1: x(v), x2: x(v), y1: m.t, y2: top2 + h1, class: "grid" }, s);
+        txt(s, x(v), H - 10, fmtRt(v), "lbl", "middle");
+      }
+      for (const v of niceTicks(y1.inv(m.t + h1), y1.inv(m.t), 3)) { el("line", { x1: m.l, x2: w - m.r, y1: y1(v), y2: y1(v), class: "grid" }, s); txt(s, m.l - 6, y1(v) + 4, fmtUsd(v), "lbl", "end"); }
+      for (const v of [0, 0.5, 1]) { el("line", { x1: m.l, x2: w - m.r, y1: y2(v), y2: y2(v), class: v === 0 ? "zero" : "grid" }, s); txt(s, m.l - 6, y2(v) + 4, fmtPct(v), "lbl", "end"); }
+      txt(s, m.l, m.t - 6, "Net PnL", "lbl-b");
+      txt(s, m.l, top2 - 6, "Cancel races escaped", "lbl-b");
+      const line = (key, cls, ys = y1) => el("polyline", { points: L.map((r) => `${x(r.round_trip_us).toFixed(1)},${ys(key(r)).toFixed(1)}`).join(" "), class: cls }, s);
+      line((r) => r.no_lead_pnl, "ln-nolead");
+      line((r) => r.pnl, "ln-full");
+      for (const r of L) { el("circle", { cx: x(r.round_trip_us), cy: y1(r.pnl), r: 3, class: "pt-full" }, s); el("circle", { cx: x(r.round_trip_us), cy: y1(r.no_lead_pnl), r: 2.5, class: "pt-nolead" }, s); }
+      let dT = "", dP = "";
+      for (let i = 0; i <= 160; i++) {
+        const v = 0.35 * (7500 / 0.35) ** (i / 160);
+        dT += `${i ? "L" : "M"}${x(v).toFixed(1)},${y2(theory(v)).toFixed(1)}`;
+        dP += `${i ? "L" : "M"}${x(v).toFixed(1)},${y2(shareAtLeast(v)).toFixed(1)}`;
+      }
+      el("path", { d: dT, class: "theory" }, s);
+      el("path", { d: dP, class: "ln-pred" }, s);
+      const won = (r) => { const n = r.races_won + r.races_lost; return n ? r.races_won / n : 0; };
+      line(won, "ln-full", y2);
+      for (const r of L) el("circle", { cx: x(r.round_trip_us), cy: y2(won(r)), r: 3, class: "pt-full" }, s);
+      const r = L[sel], X = x(r.round_trip_us);
+      el("line", { x1: X, x2: X, y1: m.t, y2: top2 + h1, class: "sel-line" }, s);
+      el("circle", { cx: X, cy: y1(r.pnl), r: 5.5, class: "sel-pt" }, s);
+      el("circle", { cx: X, cy: y2(won(r)), r: 5.5, class: "sel-pt" }, s);
+      return s;
+    }
+
+    const histNode = $("#race-hist"), curvesNode = $("#race-curves");
+    slider.addEventListener("input", () => { sel = +slider.value; readouts(); paint(histNode); paint(curvesNode); });
+    readouts();
+    mount(histNode, drawHist);
+    mount(curvesNode, drawCurves);
+  }
+
+  // --------------------------------------------------------------- ablation
+  function setupAblation(d) {
+    const A = d.sweep.ablation, days = Object.keys(A), names = Object.keys(A[days[0]]);
+    const META = [
+      ["Naive", "Quote both sides at the best price."],
+      ["+ Inventory skew", "Shift both quotes against the current position."],
+      ["+ Book imbalance", "Lean fair value toward the side with more resting size."],
+      ["+ Lead-lag signal", "Pull stale quotes when the lead instrument moves."],
+    ];
+    let day = days.length - 1, hi = -1;
+    const maxPnl = Math.max(...days.flatMap((k) => names.map((n) => A[k][n].pnl)));
+    const tbody = $("#abl-body"), mkNode = $("#markouts");
+    function highlight(i) { hi = i; paint(mkNode); }
+    function renderTable() {
+      tbody.replaceChildren(...names.map((n, i) => {
+        const s = A[days[day]][n], gross = s.gross_pnl / Math.max(1, s.volume);
+        const [title, desc] = META[i] || [n, ""];
+        const tr = document.createElement("tr");
+        tr.tabIndex = 0;
+        tr.innerHTML = `<td><span class="nm"><span class="key v${i}"></span></span><span class="ds"></span></td>` +
+          `<td>${fmtUsd(s.pnl)}<span class="pnlbar"><i style="width:${Math.max(0, (s.pnl / maxPnl) * 100).toFixed(1)}%"></i></span></td>` +
+          `<td class="${gross < 0 ? "neg" : ""}">${fmtEdge(gross)}</td><td>${fmtUsd(s.max_drawdown)}</td><td>${s.pnl_tstat.toFixed(1)}</td>`;
+        tr.querySelector(".nm").append(title);
+        tr.querySelector(".ds").textContent = desc;
+        tr.addEventListener("mouseenter", () => highlight(i));
+        tr.addEventListener("mouseleave", () => highlight(-1));
+        tr.addEventListener("focus", () => highlight(i));
+        tr.addEventListener("blur", () => highlight(-1));
+        return tr;
+      }));
+    }
+    function drawMarkouts(w) {
+      const H = 260, m = { l: 40, r: 16, t: 14, b: 30 };
+      const hs = ["0", "0.1", "1", "5", "30"], hl = ["at fill", "0.1 s", "1 s", "5 s", "30 s"];
+      const vals = names.map((n) => hs.map((k) => A[days[day]][n].markouts[k]));
+      const flat = vals.flat(), lo = Math.min(-0.1, ...flat), top = Math.max(1, ...flat) * 1.06;
+      const x = lin(0, hs.length - 1, m.l + 14, w - m.r - 14), y = lin(lo, top, H - m.b, m.t);
+      const s = plot(w, H, `Markouts for each strategy version on the ${days[day]} day`);
+      for (const v of niceTicks(lo, top, 5)) { el("line", { x1: m.l, x2: w - m.r, y1: y(v), y2: y(v), class: v === 0 ? "zero" : "grid" }, s); txt(s, m.l - 6, y(v) + 4, v.toFixed(1), "lbl", "end"); }
+      el("line", { x1: m.l, x2: w - m.r, y1: y(0.5), y2: y(0.5), class: "ref" }, s);
+      txt(s, w - m.r, y(0.5) - 5, "half spread", "lbl", "end");
+      hs.forEach((_, i) => txt(s, x(i), H - 9, hl[i], "lbl", "middle"));
+      vals.forEach((row, v) => {
+        const dim = hi >= 0 && hi !== v ? " dim" : "";
+        el("polyline", { points: row.map((val, i) => `${x(i).toFixed(1)},${y(val).toFixed(1)}`).join(" "), class: `mk v${v}${dim}` }, s);
+        row.forEach((val, i) => el("circle", { cx: x(i), cy: y(val), r: 3.5, class: `mkp v${v}${dim}` }, s));
+      });
+      return s;
+    }
+    for (const b of document.querySelectorAll("[data-day]")) {
+      b.addEventListener("click", () => {
+        day = +b.dataset.day;
+        for (const o of document.querySelectorAll("[data-day]")) o.setAttribute("aria-pressed", String(o === b));
+        renderTable();
+        paint(mkNode);
+      });
+    }
+    renderTable();
+    mount(mkNode, drawMarkouts);
+  }
+
+  // ----------------------------------------------------------------- engine
+  function setupEngine(d) {
+    const B = d.bench, LV = d.live;
+    $("#engine-lede").textContent = `Each component is benchmarked against the implementation most people write first. Measured on ${d.meta.cpu}, ${d.meta.os}.`;
+    $("#parser-note").textContent = `The feed decoder parses ${fmtRate(B.parser_msgs_per_s)} messages a second: ${B.parser_ns_per_msg.toFixed(1)} ns per message, ${B.parser_gb_per_s.toFixed(1)} GB/s, with sequence-gap checks.`;
+    $("#t2t-note").textContent = `${fmtInt(LV.messages)} messages at ${fmtRate(LV.rate_msgs_per_s)} per second. Share of messages by internal latency, both axes logarithmic. The long tail is desktop-OS noise: interrupts and preemption on cores that are not isolated.`;
+
+    // where the time goes
+    const dec = B.parser_ns_per_msg, hop = B.core_to_core.p50, work = LV.processing.p50, total = LV.tick_to_trade.p50;
+    const other = Math.max(0, total - dec - hop - work);
+    const W = 960, H = 250;
+    const s = el("svg", { viewBox: `0 0 ${W} ${H}`, class: "diagram", role: "img", "aria-label": `Median tick-to-trade of ${fmtNs(total)}: decode ${fmtNs(dec)}, core-to-core hop ${fmtNs(hop)}, order book and strategy ${fmtNs(work)}, timing and queueing overhead ${fmtNs(other)}.` });
+    const defs = el("defs", {}, s);
+    const mk = (id, cls) => { const mm = el("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: "auto" }, defs); el("path", { d: "M0,0L10,5L0,10z", class: cls }, mm); };
+    mk("dg-a", "dg-head");
+    mk("dg-h", "dg-head-hop");
+    const box = (x, w, title, lines) => {
+      el("rect", { x, y: 20, width: w, height: 96, rx: 6, class: "dg-box" }, s);
+      txt(s, x + 14, 44, title, "dg-title");
+      lines.forEach((l, i) => txt(s, x + 14, 66 + i * 19, l, "dg-line"));
+    };
+    box(8, 248, "Feed thread · core 2", ["read packet", "decode + sequence check", "stamp rdtsc"]);
+    box(366, 270, "Engine thread · core 4", ["apply to order book", "fair value + quote", "risk check"]);
+    box(748, 204, "Order gateway", ["new order / cancel", "(not timed)"]);
+    el("line", { x1: 258, x2: 362, y1: 68, y2: 68, class: "dg-hop", "marker-end": "url(#dg-h)" }, s);
+    txt(s, 310, 58, "SPSC ring", "dg-hop-lbl", "middle");
+    txt(s, 310, 88, fmtNs(hop), "dg-hop-lbl", "middle");
+    el("line", { x1: 638, x2: 744, y1: 68, y2: 68, class: "dg-arrow", "marker-end": "url(#dg-a)" }, s);
+    txt(s, 691, 58, "decision", "dg-line", "middle");
+    // proportional time bar
+    const X0 = 8, X1 = W - 8, k = (X1 - X0) / total;
+    const segs = [["decode", dec, "seg-dec"], ["core-to-core hop", hop, "seg-hop"], ["book + strategy", work, "seg-work"], ["timestamps, queueing", other, "seg-other"]];
+    txt(s, X0, 158, "0", "dg-axis", "start");
+    txt(s, X1, 158, `${fmtNs(total)} median tick-to-trade`, "dg-axis", "end");
+    let cx = X0;
+    segs.forEach(([name, ns, cls], i) => {
+      const wd = Math.max(2, ns * k);
+      el("rect", { x: cx, y: 166, width: wd, height: 22, class: cls }, s);
+      const anchor = i === 0 ? "start" : i === segs.length - 1 ? "end" : "middle";
+      const lx = i === 0 ? cx : i === segs.length - 1 ? cx + wd : cx + wd / 2;
+      txt(s, lx, 208, name, "dg-line", anchor);
+      txt(s, lx, 226, fmtNs(ns), "dg-axis", anchor);
+      cx += wd;
+    });
+    $("#path-diagram").replaceChildren(s);
+    $("#path-cap").textContent = `Median internal tick-to-trade is ${fmtNs(total)}. Moving a message between cores costs about ${fmtNs(hop)}, more than updating the book and deciding the quote (${fmtNs(work)}). The parts come from separate benchmarks, so the split is approximate.`;
+
+    function drawOpLat(w) {
+      const ops = [["add", "Add order"], ["cancel", "Cancel"], ["market", "Market order"]];
+      const impls = [["hft", "r-ours"], ["map", "r-base"]];
+      const rowH = 22, gapG = 16, m = { l: 96, r: 18, t: 6, b: 30 };
+      const H = m.t + ops.length * (impls.length * rowH + gapG) - gapG + m.b;
+      const x = logs(10, 5000, m.l, w - m.r);
+      const s2 = plot(w, H, "Per-operation latency of this engine against a std::map order book");
+      for (const v of [10, 30, 100, 300, 1000, 3000]) { el("line", { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, class: "grid" }, s2); txt(s2, x(v), H - 10, fmtNs(v), "lbl", "middle"); }
+      ops.forEach(([op, name], g) => {
+        const gy = m.t + g * (impls.length * rowH + gapG);
+        txt(s2, 0, gy + rowH + 4, name, "lbl-b", "start");
+        impls.forEach(([impl, cls], j) => {
+          const st = B[`${impl}_${op}`], y = gy + j * rowH + rowH / 2;
+          el("line", { x1: x(st.p50), x2: x(st.p999), y1: y, y2: y, class: `rng ${cls}` }, s2);
+          el("line", { x1: x(st.p99), x2: x(st.p99), y1: y - 6, y2: y + 6, class: "p99" }, s2);
+          el("circle", { cx: x(st.p50), cy: y, r: 4.5, class: `dot ${cls}` }, s2);
+          const end = x(st.p999) + 10, right = end > w - 80;
+          txt(s2, right ? x(st.p50) - 9 : end, y + 4, `${fmtNs(st.p50)} · ${fmtNs(st.p999)}`, "lbl", right ? "end" : "start");
+        });
+      });
+      return s2;
+    }
+
+    function drawThru(w) {
+      const groups = [
+        ["Order book, operations per second", 1e9 / B.book_hft_ns_per_op, 1e9 / B.book_map_ns_per_op, "std::map book"],
+        ["Thread-to-thread queue, messages per second", B.spsc_msgs_per_s, B.mutex_msgs_per_s, "mutex + deque"],
+      ];
+      const barH = 20, m = { l: 106, r: 104, t: 4 }, gH = 22 + 2 * (barH + 6) + 18;
+      const H = m.t + groups.length * gH;
+      const s3 = plot(w, H, "Throughput of this engine's components against their baselines");
+      groups.forEach(([title, ours, base, baseName], g) => {
+        const gy = m.t + g * gH;
+        const x = lin(0, Math.max(ours, base), m.l, w - m.r);
+        txt(s3, 0, gy + 14, title, "lbl-b", "start");
+        [["this engine", ours, "tp-ours"], [baseName, base, "tp-base"]].forEach(([name, v, cls], j) => {
+          const y = gy + 24 + j * (barH + 6);
+          txt(s3, m.l - 8, y + 14, name, "lbl", "end");
+          el("rect", { x: m.l, y, width: Math.max(2, x(v) - m.l), height: barH, rx: 3, class: cls }, s3);
+          txt(s3, x(v) + 6, y + 14, `${fmtRate(v)}${j === 0 ? ` (${(ours / base).toFixed(1)}×)` : ""}`, j === 0 ? "lbl-2" : "lbl", "start");
+        });
+      });
+      return s3;
+    }
+
+    function drawT2T(w) {
+      const hA = LV.hist_tick_to_trade, hB = LV.hist_processing, E = hA.edges;
+      const H = 250, m = { l: 52, r: 16, t: 26, b: 32 };
+      const x = logs(E[0], E[E.length - 1], m.l, w - m.r), y = logs(1e-5, 1, H - m.b, m.t);
+      const s4 = plot(w, H, `Distribution of internal tick-to-trade latency, median ${fmtNs(LV.tick_to_trade.p50)}`);
+      for (const v of [1e-4, 1e-3, 1e-2, 1e-1, 1]) { el("line", { x1: m.l, x2: w - m.r, y1: y(v), y2: y(v), class: "grid" }, s4); txt(s4, m.l - 6, y(v) + 4, `${+(v * 100).toPrecision(1)}%`, "lbl", "end"); }
+      for (const v of [100, 1000, 10000, 100000]) { el("line", { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, class: "grid" }, s4); txt(s4, x(v), H - 10, fmtNs(v), "lbl", "middle"); }
+      const base = H - m.b;
+      hA.counts.forEach((c, k) => {
+        const sh = c / hA.total;
+        if (sh < 1e-5) return;
+        el("rect", { x: x(E[k]) + 0.5, y: y(sh), width: Math.max(1, x(E[k + 1]) - x(E[k]) - 1), height: base - y(sh), class: "h-ours" }, s4);
+      });
+      let dd = "", pen = false;
+      hB.counts.forEach((c, k) => {
+        const sh = c / hB.total;
+        if (sh < 1e-5) { pen = false; return; }
+        const yy = y(sh).toFixed(1);
+        dd += pen ? `V${yy}H${x(E[k + 1]).toFixed(1)}` : `M${x(E[k]).toFixed(1)},${yy}H${x(E[k + 1]).toFixed(1)}`;
+        pen = true;
+      });
+      el("path", { d: dd, class: "h-base" }, s4);
+      const marks = [["p50", LV.tick_to_trade.p50], ["p99", LV.tick_to_trade.p99], ["p99.9", LV.tick_to_trade.p999]];
+      marks.forEach(([nm, v]) => {
+        if (v <= E[0] || v >= E[E.length - 1]) return;
+        const X = x(v), right = X > w - 120;
+        el("line", { x1: X, x2: X, y1: m.t - 8, y2: base, class: "pct" }, s4);
+        txt(s4, right ? X - 4 : X + 4, m.t - 12, `${nm} ${fmtNs(v)}`, "lbl-2", right ? "end" : "start");
+      });
+      return s4;
+    }
+
+    mount($("#op-lat"), drawOpLat);
+    mount($("#thru"), drawThru);
+    mount($("#t2t"), drawT2T);
+  }
+
+  // ---------------------------------------------------------------- footer
+  function setupFooter(d) {
+    let url = d.meta.repo;
+    if (!url && location.hostname.endsWith(".github.io")) {
+      const user = location.hostname.split(".")[0], repo = location.pathname.split("/").filter(Boolean)[0];
+      url = `https://github.com/${user}${repo ? "/" + repo : ""}`;
+    }
+    for (const a of document.querySelectorAll("[data-repo]")) if (url) { a.href = url; a.hidden = false; }
+    $("#cpu").textContent = d.meta.cpu;
+    $("#gen-date").textContent = d.meta.generated;
+  }
+
+  function sectionError(sel, err) {
+    const host = $(sel + " .wrap") || $(sel);
+    if (!host) return;
+    const p = document.createElement("p");
+    p.className = "sec-error";
+    p.textContent = `This part of the page failed to draw: ${err.message}`;
+    host.appendChild(p);
+  }
+
+  async function main() {
+    let data, frames;
+    try {
+      [data, frames] = await Promise.all([getJSON("data.json"), getJSON("replay.json")]);
+    } catch (err) {
+      const box = $("#load-error");
+      box.hidden = false;
+      box.querySelector("p").textContent = location.protocol === "file:"
+        ? "Browsers block fetch() for files opened straight from disk. Serve the folder instead: python -m http.server 8000 --directory docs, then open http://localhost:8000."
+        : `${err.message}. Regenerate the files with: python analysis/export_web.py`;
+      return;
+    }
+    const parts = [
+      [".hero", () => setupHero(data)],
+      ["#replay", () => setupReplay(data, frames)],
+      ["#race", () => setupRace(data)],
+      ["#ablation", () => setupAblation(data)],
+      ["#engine", () => setupEngine(data)],
+      [".foot", () => setupFooter(data)],
+    ];
+    for (const [sel, fn] of parts) {
+      try { fn(); } catch (err) { console.error(err); sectionError(sel, err); }
+    }
+  }
+  main();
+})();
+</script>
+</body>
+</html>

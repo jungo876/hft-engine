@@ -1,0 +1,25 @@
+# build trees
+build*/
+out/
+.cache/
+compile_commands.json
+
+# generated market data (tens of MB; regenerate with gen_data)
+data/
+
+# backtest / benchmark outputs (curated charts live in docs/img)
+results/
+
+# python
+__pycache__/
+.venv/
+*.pyc
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# personal notes
+INTERVIEW_NOTES.md
