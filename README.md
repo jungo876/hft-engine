@@ -20,11 +20,11 @@ Header-only core, zero third-party dependencies, 34 test cases / 4.3M assertions
 with GCC and Clang under AddressSanitizer and ThreadSanitizer, and fuzzed with libFuzzer
 (including differential fuzzing of the order book against a reference implementation).
 
-**[▶ Open the interactive demo](https://jungo876.github.io/hft-engine/)**
+**[▶ Open the interactive demo](https://hft-engine-tau.vercel.app/)**
 
-[![Interactive demo: headline numbers](docs/img/demo-hero.png)](https://jungo876.github.io/hft-engine/)
+[![Interactive demo: headline numbers](docs/img/demo-hero.png)](https://hft-engine-tau.vercel.app/)
 
-[![Order-book replay: our quotes, queue positions, sniper trades and PnL](docs/img/demo-replay.png)](https://jungo876.github.io/hft-engine/#replay)
+[![Order-book replay: our quotes, queue positions, sniper trades and PnL](docs/img/demo-replay.png)](https://hft-engine-tau.vercel.app/#replay)
 
 **Interactive demo** (in [`docs/`](docs/), served by GitHub Pages): an animated replay of the
 order book with our quotes and their queue positions, the sniper cancel race with a
