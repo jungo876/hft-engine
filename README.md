@@ -17,7 +17,8 @@ It covers both halves of the job:
   markout analysis, ablations, a latency study and out-of-sample validation.
 
 Header-only core, zero third-party dependencies, 34 test cases / 4.3M assertions, run in CI
-with GCC and Clang under AddressSanitizer and ThreadSanitizer.
+with GCC and Clang under AddressSanitizer and ThreadSanitizer, and fuzzed with libFuzzer
+(including differential fuzzing of the order book against a reference implementation).
 
 **[▶ Open the interactive demo](https://jungo876.github.io/hft-engine/)**
 
@@ -329,6 +330,23 @@ Next steps:
 - Budish, Cramton & Shim (2015). *The high-frequency trading arms race.*
 - Stoikov (2018). *The micro-price.*
 - Glosten & Milgrom (1985); Kyle (1985). Adverse selection and informed trading.
+
+## Fuzzing
+
+Two [libFuzzer](https://llvm.org/docs/LibFuzzer.html) targets, built with ASan and UBSan, run in CI on every push:
+
+| Target | Property |
+|---|---|
+| [`fuzz_protocol`](fuzz/fuzz_protocol.cpp) | Market data comes off the network, so the feed parser must survive **any** byte string: no out-of-bounds reads, never more bytes consumed than given, event count consistent. Plus a **round trip**: events built from the fuzz input, encoded and parsed back, are identical, with contiguous sequence numbers. |
+| [`fuzz_order_book`](fuzz/fuzz_order_book.cpp) | **Differential**: fuzz bytes become limit (GTC/IOC/post-only), market and cancel orders, applied to the optimised book and to `MapOrderBook`, a deliberately simple `std::map` implementation used as the specification. After every operation they must agree on fills, top of book, depth, order count and traded volume, and `validate()` must hold. |
+
+```bash
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DHFT_FUZZ=ON -DHFT_NATIVE=OFF
+cmake --build build-fuzz --target fuzz_protocol fuzz_order_book
+./build-fuzz/fuzz_order_book -max_total_time=60 -max_len=4096 corpus/
+```
+
+A 60 s local run: `fuzz_protocol` about 4.4M inputs (~73k/s), `fuzz_order_book` about 326k inputs (~5.3k/s), no findings. Sizing the fuzz book for the largest possible input instead of the production default made the differential target 14× faster.
 
 ## License
 

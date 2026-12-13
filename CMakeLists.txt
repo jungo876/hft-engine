@@ -11,6 +11,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(HFT_NATIVE "Optimise for the build machine's CPU (-march=native)" ON)
+option(HFT_FUZZ "Build libFuzzer targets (Clang only; see fuzz/)" OFF)
 set(HFT_SANITIZE "" CACHE STRING
     "Sanitizer build (Linux/macOS): 'address' (ASan+UBSan) or 'thread' (TSan)")
 
@@ -60,3 +61,17 @@ add_executable(unit_tests
   tests/test_strategy.cpp)
 target_link_libraries(unit_tests PRIVATE hft)
 add_test(NAME unit_tests COMMAND unit_tests)
+
+# libFuzzer targets: clang++ with -DHFT_FUZZ=ON -DHFT_NATIVE=OFF. Built with ASan and UBSan.
+if(HFT_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "HFT_FUZZ needs clang++ (libFuzzer)")
+  endif()
+  foreach(target fuzz_protocol fuzz_order_book)
+    add_executable(${target} fuzz/${target}.cpp)
+    target_link_libraries(${target} PRIVATE hft)
+    target_compile_options(${target} PRIVATE -g -O1 -fsanitize=fuzzer,address,undefined
+                           -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+    target_link_options(${target} PRIVATE -fsanitize=fuzzer,address,undefined)
+  endforeach()
+endif()

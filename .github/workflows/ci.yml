@@ -37,3 +37,28 @@ jobs:
         run: |
           ./build/gen_data --events 200000 --out data/feed.bin
           ./build/backtest --feed data/feed.bin --out results
+
+  fuzz:
+    name: libFuzzer (protocol + differential order book)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build fuzz targets (clang, ASan + UBSan)
+        run: |
+          cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ \
+                -DHFT_FUZZ=ON -DHFT_NATIVE=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build-fuzz --target fuzz_protocol fuzz_order_book
+      - name: Fuzz each target for 2 minutes
+        run: |
+          for t in fuzz_protocol fuzz_order_book; do
+            mkdir -p corpus/$t
+            ./build-fuzz/$t -max_total_time=120 -max_len=4096 -print_final_stats=1 corpus/$t
+          done
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: crash-*
