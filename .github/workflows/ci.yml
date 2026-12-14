@@ -14,7 +14,7 @@ jobs:
         sanitizer: ["", address, thread]
     name: ${{ matrix.compiler }} ${{ matrix.sanitizer || 'release' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -42,7 +42,7 @@ jobs:
     name: libFuzzer (protocol + differential order book)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install clang and Ninja
         run: sudo apt-get update && sudo apt-get install -y clang ninja-build
       - name: Build fuzz targets (clang, ASan + UBSan)
