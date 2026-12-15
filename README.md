@@ -26,7 +26,7 @@ with GCC and Clang under AddressSanitizer and ThreadSanitizer, and fuzzed with l
 
 [![Order-book replay: our quotes, queue positions, sniper trades and PnL](docs/img/demo-replay.png)](https://hft-engine-tau.vercel.app/#replay)
 
-**Interactive demo** (in [`docs/`](docs/), served by GitHub Pages): an animated replay of the
+**Interactive demo** (in [`docs/`](docs/), hosted on Vercel): an animated replay of the
 order book with our quotes and their queue positions, the sniper cancel race with a
 latency slider, the strategy ablation and the benchmarks. Every chart is drawn from the
 engine's own output. See [Interactive demo](#interactive-demo).
@@ -86,7 +86,7 @@ tests/     unit + differential + concurrency tests (zero-dependency harness)
 analysis/  analyze.py (report), sweep.py (ablation, latency, parameter surface),
            export_web.py (builds the demo site)
 web/       page.html: source of the interactive demo
-docs/      the built demo site (GitHub Pages) and README charts
+docs/      the built demo site and README charts
 ```
 
 ---

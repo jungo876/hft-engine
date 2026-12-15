@@ -69,7 +69,7 @@ h1 { font-family: var(--font-display); font-stretch: 125%; font-weight: 800; fon
 .fig dt { font-size: 13px; color: var(--ink-3); }
 .fig dd { margin: 2px 0 0; }
 .fig .num { font-family: var(--font-display); font-stretch: 112%; font-weight: 700; font-size: clamp(30px, 3.8vw, 44px); line-height: 1.1; font-variant-numeric: tabular-nums; }
-.fig .unit { font: 500 15px var(--font-mono); color: var(--ink-2); margin-left: 4px; }
+.fig .unit { display: inline-block; font: 500 15px var(--font-mono); color: var(--ink-2); margin-left: 4px; }
 .fig .fnote { display: block; font-size: 13px; color: var(--ink-2); margin-top: 4px; }
 @media (max-width: 760px) {
   .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -303,13 +303,13 @@ ol.story { list-style: none; counter-reset: step; margin: 0; padding: 0; }
   <div class="wrap">
     <p class="eyebrow">C++20 · limit order book · market making</p>
     <h1>hft-engine</h1>
-    <p class="lede-big">A matching engine, a lock-free market-data pipeline and a market-making strategy, written from scratch in C++20 and measured end to end. Every number and chart on this page is output from the engine itself.</p>
+    <p class="lede-big">A matching engine, a lock-free market-data pipeline and a market-making strategy, written from scratch in C++20 and measured end to end. Every number and chart on this page is output from the engine itself, running on a simulated market.</p>
     <p class="hero-links"><a href="#replay">Watch the replay</a><a href="#race">The cancel race</a><a href="#engine">Benchmarks</a><a data-repo href="#" hidden>Source code on GitHub</a></p>
     <dl class="figures">
       <div class="fig"><dt>Order-book operation</dt><dd><span class="num" id="fig-book">37</span><span class="unit">ns</span><span class="fnote" id="fig-book-note">3.9× faster than a std::map book</span></dd></div>
       <div class="fig"><dt>Median tick-to-trade</dt><dd><span class="num" id="fig-t2t">286</span><span class="unit">ns</span><span class="fnote">feed thread to quote decision, two pinned cores</span></dd></div>
       <div class="fig"><dt>Lock-free queue</dt><dd><span class="num" id="fig-q">21.5</span><span class="unit">M msg/s</span><span class="fnote" id="fig-q-note">5.1× a mutex-guarded queue</span></dd></div>
-      <div class="fig"><dt>Gross edge, unseen day</dt><dd><span class="num" id="fig-edge">+$0.0098</span><span class="unit">/share</span><span class="fnote" id="fig-edge-note">naive quoting earns $0.0000</span></dd></div>
+      <div class="fig"><dt>Gross edge, simulated</dt><dd><span class="num" id="fig-edge">+$0.0098</span><span class="unit">/share</span><span class="fnote" id="fig-edge-note">naive quoting earns $0.0000</span></dd></div>
     </dl>
     <div class="load-error" id="load-error" hidden><strong>The demo data didn't load.</strong><p></p></div>
   </div>
