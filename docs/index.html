@@ -136,7 +136,7 @@ input[type="range"] { width: 100%; accent-color: var(--ours); margin: 0; }
 .ladder-note { font-size: 12.5px; color: var(--ink-3); margin: 10px 0 0; }
 
 .replay-side { padding: 14px 16px 14px; display: grid; gap: 12px; align-content: start; min-width: 0; }
-dl.stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
+dl.stats { display: grid; grid-template-columns: max-content repeat(4, minmax(0, 1fr)); gap: 8px 12px; margin: 0; }
 dl.stats dt { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
 dl.stats dd { margin: 0; font: 500 16px var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
@@ -294,7 +294,7 @@ ol.story { list-style: none; counter-reset: step; margin: 0; padding: 0; }
   .replay-foot, .race-grid, .abl-grid, .eng-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
-  dl.stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  dl.stats { grid-template-columns: max-content repeat(2, minmax(0, 1fr)); }
   .rt-scale span:nth-child(even) { visibility: hidden; }
   .ev { grid-template-columns: 74px 62px minmax(0, 1fr); }
 }
